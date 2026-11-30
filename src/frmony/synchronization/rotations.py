@@ -77,6 +77,10 @@ class Synchronized:
     inliers: NDArray[np.float64] | None = None
     """The probability that each pair is right, ``(pairs,)``, if it was
     fitted."""
+    group: NDArray[np.float64] | None = None
+    """The point group as it sits in the frame the orientations are in,
+    ``(found, 3, 3)``, which is what a shift has to be read against; see
+    `synchronize_shifts`. Inverting every orientation leaves it alone."""
 
 
 def propagate_along_tree(
@@ -440,6 +444,7 @@ def synchronize_rotations(
         kept=kept & (inliers > 0.5) if robust else kept,
         iterations=iterations,
         inliers=inliers if robust else None,
+        group=group,
     )
 
 

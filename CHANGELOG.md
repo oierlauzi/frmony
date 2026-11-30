@@ -31,6 +31,15 @@ The first run on real data, EMPIAR-10304.
 - The series of `matching.frm5d` was wrong, and is derived again from
   the three-dimensional one and held against a direct sum.
 
+- The centres of symmetric particles that are off their axis. A pair's
+  shift goes with the copy of its rotation the search landed on, and was
+  read as though it went with any. On C4 particles displaced by up to two
+  voxels of 3.2 A, a whole run put the centres as much as 7.7 A off
+  across the axis, where the pairs were right to a quarter of an
+  angstrom. It now gives 0.3 A at worst. C1 is unchanged.
+  `synchronize_shifts` takes the measured rotations and
+  `Synchronized.group`.
+
 ### Changed
 
 - `frmony run` is now `frmony ab-initio`. The old name still works, with
