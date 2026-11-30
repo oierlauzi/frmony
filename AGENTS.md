@@ -107,6 +107,21 @@ the frame of the particle. What is present in the estimated frame is
 it again every round, because the global frame moves as the iteration goes
 and a stale group starts rejecting the pairs that are right.
 
+**A shift belongs to the copy it was measured under.** With a point group
+a pair measures `Q_i @ g @ Q_j.T` for whichever `g` the search landed on,
+and the shift it gives is `t_i - Q_i @ g @ Q_j.T @ t_j`. Reading it
+against the snapped rotation is right only for a particle on its axis,
+so it cannot be seen on centred data, and on real C4 maps it put the
+centres up to 7.7 A off. The copies fix the axis too, so only directions
+the group leaves alone are gauged. Without `_DAMPING` a few misplaced
+particles send their centres 35 to 246 voxels away.
+
+**A symmetric particle with junk among its pairs can come out misplaced.**
+Not from the shifts. With a tenth of the pairs of forty C4, D2 or T
+particles wrong, up to nine came out with a rotation more than fifteen
+degrees off, and with three tenths, most. Up to four in ten good pairs
+were then dropped. Nobody has looked into why.
+
 **`jnp.linalg.norm` has a NaN gradient at the origin.** The NaN then
 spreads through `jnp.where` from the branch that was *not* taken. Every
 call to `matching/refine.py` starts at the origin, so this is not an edge

@@ -7,7 +7,7 @@ import pytest
 
 from frmony.geometry import exponential_map, random_rotations, relative_angle
 from frmony.graph import build_pairs
-from frmony.symmetry import point_group
+from frmony.symmetry import fixed_directions, point_group
 from frmony.synchronization.power_method import (
     collapse,
     polar_rows,
@@ -427,6 +427,227 @@ def test_weights_tilt_the_fit(rng: np.random.Generator) -> None:
     assert _centres_agree(found, centres, truth) < 1e-6
 
 
+def _symmetric_pairs(
+    rng: np.random.Generator, name: str, count: int
+) -> tuple[np.ndarray, ...]:
+    """Pairs of particles with a point group, off their axes.
+
+    Each pair is measured under a copy of its own, as a search would, and
+    its shift is the one that goes with that copy. The last thing returned
+    is the group in the frame of the orientations, which is the named one
+    turned by whatever the synchronization settled on.
+    """
+    named = point_group(name)
+    frame = random_rotations(rng, 1)[0]
+    orientations = random_rotations(rng, count) @ frame
+    group = frame.T @ named @ frame
+    centres = rng.normal(0.0, 3.0, size=(count, 3))
+    left, right = build_pairs(count, 14, rng)
+    copies = group[rng.integers(0, len(group), len(left))]
+    measured = (
+        orientations[left] @ copies @ np.swapaxes(orientations[right], -2, -1)
+    )
+    shifts = centres[left] - np.einsum('pij,pj->pi', measured, centres[right])
+    return orientations, centres, left, right, measured, shifts, group
+
+
+def _off_the_axis(
+    found: np.ndarray,
+    truth: np.ndarray,
+    orientations: np.ndarray,
+    group: np.ndarray,
+) -> float:
+    """How far the centres are from the truth, up to moving the structure
+    the only way its symmetry allows: along the axis, if it has one."""
+    moved = np.einsum('nji,nj->ni', orientations, found - truth)
+    free = fixed_directions(group)
+    return float(np.abs(moved - moved.mean(axis=0) @ free).max())
+
+
+@pytest.mark.parametrize('name', ['C1', 'C2', 'C4', 'C7', 'D2', 'D7', 'T', 'O'])
+def test_the_shifts_of_symmetric_particles_are_recovered(
+    rng: np.random.Generator, name: str
+) -> None:
+    """A shift belongs to the copy it was measured under.
+
+    Off the axis the copies have different shifts, and a centre can only be
+    right if each is read against its own. Without the copies, which is
+    what this did, every one of these but C1 is out by the size of the
+    displacements themselves; the last assertion holds that in place, so
+    that this test is known to be able to fail.
+    """
+    q, centres, left, right, measured, shifts, group = _symmetric_pairs(
+        rng, name, 40
+    )
+    found, residuals = synchronize_shifts(
+        40, left, right, shifts, q, measurements=measured, group=group
+    )
+    # Without symmetry the solver is exact to 1e-6. With one the centres are
+    # damped, by 0.1 against a pair's one: measured, 0.009 at worst here
+    # for a centre and 0.015 for a pair.
+    tolerance = 1e-6 if name == 'C1' else 0.02
+    assert residuals.max() < tolerance
+    assert _off_the_axis(found, centres, q, group) < tolerance
+
+    ignored, _ = synchronize_shifts(40, left, right, shifts, q)
+    wrong = _off_the_axis(ignored, centres, q, group)
+    assert wrong < 1e-6 if name == 'C1' else wrong > 1.0
+
+
+@pytest.mark.parametrize('name', ['C1', 'C4', 'D2'])
+def test_the_gauge_is_what_the_symmetry_leaves_free(
+    rng: np.random.Generator, name: str
+) -> None:
+    """Along the axis nothing says where the structure is, and the centres
+    are gauged there. Across it the copies do, and asking for a gauge there
+    as well would push the centres off."""
+    q, _, left, right, measured, shifts, group = _symmetric_pairs(rng, name, 30)
+    found, _ = synchronize_shifts(
+        30, left, right, shifts, q, measurements=measured, group=group
+    )
+    free = fixed_directions(group)
+    assert np.linalg.matrix_rank(free) == {'C1': 3, 'C4': 1, 'D2': 0}[name]
+    total = np.einsum('nji,nj->i', q, found)
+    np.testing.assert_allclose(free @ total, 0.0, atol=1e-6)
+
+
+def test_no_symmetry_is_the_group_of_one(rng: np.random.Generator) -> None:
+    """There is one code path: a group of the identity alone gives what
+    giving none does, to rounding."""
+    q, _, left, right, measured, shifts, _ = _symmetric_pairs(rng, 'C1', 30)
+    shifts = shifts + rng.normal(0.0, 0.3, size=shifts.shape)
+    plain, _ = synchronize_shifts(30, left, right, shifts, q)
+    grouped, _ = synchronize_shifts(
+        30,
+        left,
+        right,
+        shifts,
+        q,
+        measurements=measured,
+        group=np.eye(3)[None],
+    )
+    np.testing.assert_allclose(grouped, plain, atol=1e-9)
+
+
+@pytest.mark.parametrize('name', ['C4', 'D2', 'T'])
+def test_the_shifts_survive_what_a_run_does_to_them(
+    rng: np.random.Generator, name: str
+) -> None:
+    """Rotations found first, as the pipeline finds them: the group read
+    off noisy measurements, a mirror image among the particles, and the
+    shifts off by a tenth of a voxel.
+
+    Measured over six seeds, centres displaced by three voxels: 0.08 to
+    0.68 at the root mean square. Ignoring the copies, 2.0 to 3.5.
+    """
+    count = 40
+    q, centres, left, right, measured, _, group = _symmetric_pairs(
+        rng, name, count
+    )
+    # The orientation of particle 3 is inverted, so the rotations of its
+    # pairs are, and their shifts with them.
+    q[3] = -q[3]
+    sign = np.where((left == 3) != (right == 3), -1.0, 1.0)
+    measured = measured * sign[:, None, None]
+    shifts = centres[left] - np.einsum('pij,pj->pi', measured, centres[right])
+    measured = measured @ exponential_map(
+        np.radians(rng.normal(0.0, 1.5, size=(len(left), 3)))
+    )
+    shifts = shifts + rng.normal(0.0, 0.1, size=shifts.shape)
+
+    result = synchronize_rotations(
+        count,
+        left,
+        right,
+        measured,
+        np.ones(len(left)),
+        symmetry=name,
+        rounds=8,
+        improper=True,
+    )
+    assert result.group is not None
+    assert len(result.group) == len(group)
+    keep = result.kept
+    assert result.inliers is not None
+
+    def error(**copies: np.ndarray) -> float:
+        found, _ = synchronize_shifts(
+            count,
+            left[keep],
+            right[keep],
+            shifts[keep],
+            result.orientations,
+            result.inliers[keep],
+            **copies,
+        )
+        moved = np.einsum('nji,nj->ni', result.orientations, found - centres)
+        moved = moved - moved.mean(axis=0) @ fixed_directions(result.group)
+        return float(np.sqrt((moved**2).sum(axis=1).mean()))
+
+    assert error(measurements=measured[keep], group=result.group) < 1.0
+    assert error() > 1.5
+
+
+def test_a_centre_nothing_holds_does_not_run_away() -> None:
+    """Where the rotations leave particles in the wrong place, the copies
+    of their pairs disagree and almost nothing says where their centres
+    are. They have to stay within reach of the box all the same, or the
+    next pass brings a particle back from outside it.
+
+    A tenth of the pairs of C4 particles are wrong here, and the rotations
+    leave six of forty misplaced. The largest true centre is 11.7.
+    Measured, the largest found is 11.5, and 34.9 without the damping.
+    """
+    rng = np.random.default_rng(0)
+    count = 40
+    _, centres, left, right, measured, _, _ = _symmetric_pairs(rng, 'C4', count)
+    shifts = centres[left] - np.einsum('pij,pj->pi', measured, centres[right])
+    measured = measured @ exponential_map(
+        np.radians(rng.normal(0.0, 1.5, size=(len(left), 3)))
+    )
+    shifts = shifts + rng.normal(0.0, 0.1, size=shifts.shape)
+    junk = rng.random(len(left)) < 0.1
+    measured[junk] = random_rotations(rng, int(junk.sum()))
+    shifts[junk] += rng.normal(0.0, 5.0, size=(int(junk.sum()), 3))
+
+    result = synchronize_rotations(
+        count,
+        left,
+        right,
+        measured,
+        np.ones(len(left)),
+        symmetry='C4',
+        rounds=8,
+    )
+    keep = result.kept
+    assert result.inliers is not None
+    found, _ = synchronize_shifts(
+        count,
+        left[keep],
+        right[keep],
+        shifts[keep],
+        result.orientations,
+        result.inliers[keep],
+        measurements=measured[keep],
+        group=result.group,
+    )
+    assert np.abs(found).max() < 1.5 * np.abs(centres).max()
+
+
+def test_a_group_with_elements_missing_still_fixes_its_axis(
+    rng: np.random.Generator,
+) -> None:
+    """The group is read off the residuals, so it can come back short and a
+    little out. Two of the four elements of C4 leave the axis alone, and
+    nothing else, as all four do."""
+    group = point_group('C4')[:2] @ exponential_map(
+        np.radians(rng.normal(0.0, 2.0, size=(2, 3)))
+    )
+    free = fixed_directions(group)
+    assert np.linalg.matrix_rank(free) == 1
+    assert free[2, 2] > 0.99
+
+
 def test_shift_synchronization_refuses_nonsense(
     rng: np.random.Generator,
 ) -> None:
@@ -444,6 +665,19 @@ def test_shift_synchronization_refuses_nonsense(
     with pytest.raises(ValueError, match='not negative'):
         synchronize_shifts(
             count, left, right, shifts, truth, -np.ones(len(left))
+        )
+    group = point_group('C4')
+    with pytest.raises(ValueError, match='measured under'):
+        synchronize_shifts(count, left, right, shifts, truth, group=group)
+    with pytest.raises(ValueError, match='one rotation for each pair'):
+        synchronize_shifts(
+            count,
+            left,
+            right,
+            shifts,
+            truth,
+            measurements=np.zeros((1, 3, 3)),
+            group=group,
         )
 
 

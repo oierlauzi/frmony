@@ -40,6 +40,8 @@ from .geometry import project_to_rotation, rotation_angle
 __all__ = [
     'detect_symmetry',
     'estimate_group',
+    'fixed_directions',
+    'measured_copies',
     'point_group',
     'snap_to_symmetry',
     'symmetry_order',
@@ -50,6 +52,13 @@ __all__ = [
 # between rounding error and the smallest angle any group turns by, which is
 # 2 pi / 60 for the icosahedral group.
 _SAME = 1e-6
+
+# A direction is left alone by a group if its elements move it by less than
+# this, as the mean of the squared distance. An element read off the
+# residuals is out by a degree or two, which moves a unit vector by 0.001.
+# A whole group moves a direction it does not fix by two or more, and half
+# a group by one.
+_STILL = 0.1
 
 _GOLDEN = 0.5 * (1.0 + math.sqrt(5.0))
 
@@ -217,6 +226,68 @@ def snap_to_symmetry(
         measurements @ second @ best @ np.swapaxes(second, -2, -1)
     )
     return snapped
+
+
+def measured_copies(
+    measurements: ArrayLike,
+    left: ArrayLike,
+    right: ArrayLike,
+    orientations: ArrayLike,
+    group: ArrayLike,
+) -> NDArray[np.float64]:
+    """The relative orientations of the pairs, under the copy each was
+    measured under.
+
+    `snap_to_symmetry` moves a measurement to the copy ``Q_i @ Q_j.T``. The
+    shift a pair measured does not move with it: it belongs to the copy the
+    search landed on, ``Q_i @ g @ Q_j.T``, and this is that one, with ``g``
+    the element of the group closest to ``Q_i.T @ A @ Q_j``.
+
+    Args:
+        measurements: Relative orientations of the pairs, ``(pairs, 3, 3)``.
+        left: Index of the first particle of each pair, ``(pairs,)``.
+        right: Index of the second, ``(pairs,)``.
+        orientations: Orientations estimated, ``(particles, 3, 3)``.
+        group: Rotations of the point group as it sits in the frame the
+            orientations are in, ``(order, 3, 3)``.
+
+    Returns:
+        ``Q_i @ g @ Q_j.T`` for each pair, ``(pairs, 3, 3)``.
+    """
+    measurements = np.asarray(measurements, dtype=np.float64)
+    orientations = np.asarray(orientations, dtype=np.float64)
+    group = np.asarray(group, dtype=np.float64)
+    first = orientations[np.asarray(left)]
+    second = orientations[np.asarray(right)]
+    common = np.swapaxes(first, -2, -1) @ measurements @ second
+    scores = np.einsum('pij,gij->pg', common, group)
+    copies: NDArray[np.float64] = (
+        first @ group[np.argmax(scores, axis=1)] @ np.swapaxes(second, -2, -1)
+    )
+    return copies
+
+
+def fixed_directions(group: ArrayLike) -> NDArray[np.float64]:
+    """The directions a group leaves alone.
+
+    All of space for no symmetry, the axis for a cyclic group, and nothing
+    for the rest. The elements may be out by a few degrees, and some of
+    them missing.
+
+    Args:
+        group: Rotations of the point group, ``(order, 3, 3)``.
+
+    Returns:
+        The projection onto those directions, ``(3, 3)``.
+    """
+    group = np.asarray(group, dtype=np.float64)
+    moved = group - np.eye(3)
+    values, vectors = np.linalg.eigh(
+        np.einsum('gji,gjk->ik', moved, moved) / len(group)
+    )
+    still = vectors[:, values < _STILL]
+    projection: NDArray[np.float64] = still @ still.T
+    return projection
 
 
 def residual_angles(

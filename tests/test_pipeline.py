@@ -7,15 +7,22 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from conftest import simulate, wedge_mask
+from conftest import (
+    phantom,
+    rotate_volume,
+    simulate,
+    spectrum,
+    wedge_mask,
+)
 from frmony.averaging import (
     average,
     fourier_shell_correlation,
     resolution_at,
 )
-from frmony.geometry import relative_angle
+from frmony.geometry import random_rotations, relative_angle
 from frmony.particles import Subtomograms, load_subtomograms, recentred
 from frmony.pipeline import Design, Result, run
+from frmony.symmetry import fixed_directions, point_group
 
 
 def _subtomograms(rng: np.random.Generator, count: int, **kwargs: object):
@@ -411,6 +418,62 @@ def test_a_mask_follows_the_centre_it_is_given(
     assert np.all(np.isfinite(np.asarray(data)))
     assert not np.allclose(np.asarray(data), simulation.data)
     assert np.all(np.asarray(data)[simulation.weight == 0.0] == 0.0)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize('passes', [1, 2])
+def test_a_symmetric_particle_off_its_centre_is_found_there(
+    rng: np.random.Generator, passes: int
+) -> None:
+    """The centres of C4 particles up to two voxels from where they should
+    be, through a whole run. Only across the axis does anything say where
+    they are, so the error is taken there.
+
+    Measured, the worst of ten particles: 0.27 of a voxel after one pass
+    and 0.16 after two. Reading a pair's shift as though it went with any
+    copy of its rotation, 2.2 and 2.1, though the pairs were right all the
+    while.
+    """
+    count, size = 10, 32
+    shape = phantom(size, 5, rng)
+    shape = np.mean(
+        [rotate_volume(shape, element) for element in point_group('C4')],
+        axis=0,
+    )
+    rotations = random_rotations(rng, count)
+    shifts = np.round(rng.uniform(-2.0, 2.0, size=(count, 3)))
+    wedge = wedge_mask(size, 60.0)
+    data = np.empty((count, size, size, size), dtype=np.complex64)
+    for index in range(count):
+        moved = np.roll(
+            rotate_volume(shape, rotations[index]),
+            shifts[index][::-1].astype(int),
+            axis=(0, 1, 2),
+        )
+        data[index] = spectrum(moved) * wedge
+        data[index, size // 2, size // 2, size // 2] = 0.0
+    result = run(
+        Subtomograms(
+            data=data,
+            weight=np.broadcast_to(wedge, data.shape).copy(),
+            pixel_size=4.0,
+            box=size,
+        ),
+        Design(
+            partners=9,
+            bandwidth=16,
+            max_shift=6.0,
+            symmetry='C4',
+            passes=passes,
+        ),
+    )
+    # Across the axis of the particle as the truth has it, whose symmetry
+    # is about z.
+    across = np.eye(3) - fixed_directions(point_group('C4'))
+    error = np.einsum('nji,nj->ni', rotations, result.shifts - shifts) @ across
+    worst = np.linalg.norm(error, axis=1).max()
+    print('MEASURED across the axis', np.round(worst, 2))
+    assert worst < 0.7
 
 
 @pytest.mark.slow

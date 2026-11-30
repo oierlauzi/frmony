@@ -204,6 +204,10 @@ With C4 symmetry a residual of ninety degrees is a perfect measurement. A
 rule that did not know about the symmetry would throw away exactly the
 pairs that are right.
 
+The shift of a pair goes with the copy it was measured under, and the
+centres are solved for with it. The axis of a cyclic particle is then
+found, and only the place along it is left to convention.
+
 `frmony` also reports the symmetry it reads off the angles of the triangle
 residuals. That works with no orientation estimate at all, because
 conjugation does not change an angle. It sees angles and not axes, so it

@@ -259,6 +259,8 @@ def run(subtomograms: Subtomograms, design: Design | None = None) -> Result:
             measured_shifts[kept],
             orientations,
             trusted[kept],
+            measurements=measurements[kept],
+            group=synchronized.group,
         )
         if number < design.passes - 1:
             # Bring every particle back to where the pairs put it, and go
