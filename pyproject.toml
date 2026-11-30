@@ -1,10 +1,10 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
 
 [project]
 name = "frmony"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Ab-initio subtomogram averaging by rotational matching and orthogonal group synchronization"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -53,6 +53,9 @@ frmony = "frmony.cli:main"
 [project.urls]
 Repository = "https://github.com/oierlauzi/frmony"
 Issues = "https://github.com/oierlauzi/frmony/issues"
+
+[tool.hatch.version]
+source = "vcs"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/frmony"]

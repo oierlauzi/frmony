@@ -14,6 +14,8 @@ multiplies, so nothing is divided by a value that the microscope left at zero.
 
 from __future__ import annotations
 
+from importlib.metadata import version
+
 from .averaging import average, fourier_shell_correlation, resolution_at
 from .engine import Search
 from .geometry import euler_to_matrix, matrix_to_euler
@@ -43,4 +45,4 @@ __all__ = [
     'run',
 ]
 
-__version__ = '0.1.0'
+__version__ = version('frmony')
