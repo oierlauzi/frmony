@@ -24,6 +24,13 @@ locally and fail in CI. That has happened once already.
 The full suite takes about ninety seconds. `-k "not slow"` skips the
 end-to-end command line test.
 
+Releasing is pushing a tag. The version is read from it by `hatch-vcs`,
+so there is no number to bump anywhere:
+
+```bash
+git tag v0.2.0 && git push origin v0.2.0
+```
+
 ## Conventions that bite
 
 **Array order versus vector order.** Volumes are indexed `[z, y, x]`, as
