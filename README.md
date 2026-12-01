@@ -37,8 +37,7 @@ pip install 'frmony[cuda12]'
 There are two commands. `frmony ab-initio` aligns the particles to one
 another, in pairs, and needs no reference. `frmony align` aligns each of
 them to a reference. They read the same inputs and take the same options
-for the search. `frmony run` is the old name of `ab-initio`, and still
-works.
+for the search.
 
 RELION three-dimensional pseudo-subtomograms, version 4 or 5. The two write
 the same files, and the version is detected rather than asked for.

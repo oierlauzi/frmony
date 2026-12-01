@@ -815,17 +815,3 @@ def test_the_command_line_aligns_to_a_reference(
     assert np.median(errors) < 15.0
     # Asked for none, no average is made.
     assert not (output / 'average.mrc').exists()
-
-
-def test_run_still_runs_and_says_what_it_is_now(
-    tmp_path: Path,
-    rng: np.random.Generator,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    from frmony.cli import main
-
-    path, _ = _relion_project(tmp_path, rng, 6)
-    arguments = ['run', str(path), str(tmp_path / 'out'), '--partners', '5']
-    arguments += ['--bandwidth', '8', '--max-shift', '1', '--no-average']
-    assert main(arguments) == 0
-    assert "is now 'frmony ab-initio'" in caplog.text
