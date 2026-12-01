@@ -42,8 +42,7 @@ The first run on real data, EMPIAR-10304.
 
 ### Changed
 
-- `frmony run` is now `frmony ab-initio`. The old name still works, with
-  a warning.
+- `frmony run` is now `frmony ab-initio`. The old name is gone.
 - The search options shared by every aligning command are in
   `engine.Search`, which `pipeline.Design` extends, and the expansions,
   bases and aligner they build are in `engine.Engine`.

@@ -9,8 +9,7 @@ Options that more than one command takes are defined once, in the parent
 parsers below, so that they read and behave the same everywhere.
 
 ``ab-initio`` aligns particles to one another and needs no reference.
-``align`` aligns them to a reference. ``run`` is what ``ab-initio`` was
-called before there were two, and still works, with a warning.
+``align`` aligns them to a reference.
 """
 
 from __future__ import annotations
@@ -371,7 +370,6 @@ def _add_ab_initio(
 ) -> None:
     parser = commands.add_parser(
         'ab-initio',
-        aliases=['run'],
         parents=parents,
         help='Align subtomograms to one another, and average them.',
         description=(
@@ -439,8 +437,6 @@ def _ab_initio(arguments: argparse.Namespace) -> None:
     """Align the particles to one another and write what was found."""
     from .pipeline import Design, run
 
-    if arguments.command == 'run':
-        _LOGGER.warning("'frmony run' is now 'frmony ab-initio'.")
     # Built first, so that what it refuses is refused before the particles
     # are read.
     design = Design(
